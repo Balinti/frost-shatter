@@ -1,0 +1,859 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<meta name="description" content="Frost Shatter — controlled detonation stacking game. Drop blocks, cultivate cracks, trigger chain shatters to survive.">
+<meta property="og:title" content="Frost Shatter">
+<meta property="og:description" content="Drop. Crack. Detonate. Can you trigger a 5-block chain shatter?">
+<meta property="og:type" content="website">
+<title>Frost Shatter</title>
+<script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-4099346100621490" crossorigin="anonymous"></script>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+html,body{width:100%;height:100%;background:#000;display:flex;align-items:center;justify-content:center;overflow:hidden;font-family:'Segoe UI',sans-serif}
+#wrap{position:relative;width:100%;max-width:420px;height:100%;max-height:750px}
+canvas{display:block;width:100%;height:100%;touch-action:none}
+#ui{position:absolute;top:0;left:0;width:100%;pointer-events:none;padding:10px 14px;display:flex;justify-content:space-between;align-items:flex-start}
+#score-box{color:#e0f4ff;font-size:28px;font-weight:700;text-shadow:0 0 8px #4af}
+#best-box{color:#7cc;font-size:13px;text-align:right;line-height:1.5}
+#chain-flash{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);color:#fff;font-size:36px;font-weight:900;text-shadow:0 0 20px #0ff,0 0 40px #0ff;pointer-events:none;opacity:0;transition:opacity 0.1s}
+#gameover{position:absolute;top:0;left:0;width:100%;height:100%;background:rgba(5,15,35,0.92);display:none;flex-direction:column;align-items:center;justify-content:center;color:#e0f4ff;gap:12px}
+#gameover h2{font-size:36px;font-weight:900;color:#4af;text-shadow:0 0 16px #4af}
+#gameover .final{font-size:52px;font-weight:900;color:#fff}
+#gameover .delta{font-size:16px;color:#7cc}
+#gameover .stat{font-size:14px;color:#9dd;background:rgba(74,170,255,0.1);padding:6px 18px;border-radius:20px;border:1px solid rgba(74,170,255,0.2)}
+#btn-play{margin-top:8px;background:linear-gradient(135deg,#1a6fff,#00c8ff);border:none;color:#fff;font-size:22px;font-weight:700;padding:14px 52px;border-radius:40px;cursor:pointer;pointer-events:all;box-shadow:0 4px 24px rgba(0,180,255,0.4);transition:transform 0.1s}
+#btn-play:active{transform:scale(0.96)}
+#btn-share{background:transparent;border:1px solid rgba(74,170,255,0.4);color:#4af;font-size:14px;padding:8px 24px;border-radius:20px;cursor:pointer;pointer-events:all}
+#countdown{font-size:13px;color:#557}
+#start-screen{position:absolute;top:0;left:0;width:100%;height:100%;background:rgba(5,15,35,0.95);display:flex;flex-direction:column;align-items:center;justify-content:center;color:#e0f4ff;gap:14px}
+#start-screen h1{font-size:42px;font-weight:900;color:#4af;text-shadow:0 0 20px #4af,0 0 40px #08f}
+#start-screen p{font-size:14px;color:#8cc;text-align:center;max-width:280px;line-height:1.6}
+#start-screen .hint{font-size:12px;color:#557;margin-top:4px}
+#btn-start{background:linear-gradient(135deg,#1a6fff,#00c8ff);border:none;color:#fff;font-size:20px;font-weight:700;padding:14px 52px;border-radius:40px;cursor:pointer;pointer-events:all;box-shadow:0 4px 24px rgba(0,180,255,0.4)}
+</style>
+</head>
+<body>
+<div id="wrap">
+  <canvas id="c"></canvas>
+  <div id="ui">
+    <div id="score-box">0</div>
+    <div id="best-box">BEST <span id="best-val">0</span><br>CHAIN <span id="chain-val">0</span></div>
+  </div>
+  <div id="chain-flash"></div>
+  <div id="start-screen">
+    <h1>FROST SHATTER</h1>
+    <p>Drop blocks onto your ice stack.<br><b style="color:#4af">Perfect</b> = freeze solid.<br><b style="color:#f84">Sloppy</b> = crack (orange glow).<br><b style="color:#f40">Wild</b> = instant shatter.</p>
+    <p style="color:#0ef;font-size:13px">Drop PERFECTLY onto a cracked block<br>= <b>CHAIN SHATTER</b> explosion!</p>
+    <p class="hint">Survive between rising water and the ceiling.</p>
+    <button id="btn-start">TAP TO PLAY</button>
+  </div>
+  <div id="gameover">
+    <h2>FROST SHATTER</h2>
+    <div class="final" id="go-score">0</div>
+    <div class="delta" id="go-delta"></div>
+    <div class="stat" id="go-chain"></div>
+    <div class="stat" id="go-close"></div>
+    <button id="btn-play">PLAY AGAIN</button>
+    <button id="btn-share">SHARE</button>
+    <div id="countdown"></div>
+  </div>
+</div>
+<script>
+// ─── CANVAS SETUP ───────────────────────────────────────────────────────────
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+const wrap = document.getElementById('wrap');
+
+let W, H, DPR;
+function resize() {
+  const r = wrap.getBoundingClientRect();
+  W = r.width; H = r.height;
+  DPR = window.devicePixelRatio || 1;
+  canvas.width = W * DPR;
+  canvas.height = H * DPR;
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+}
+resize();
+window.addEventListener('resize', () => { resize(); if (STATE !== 'playing') drawBg(); });
+
+// ─── CONSTANTS ───────────────────────────────────────────────────────────────
+const BLK_H = 36;        // block height px
+const BLK_W_BASE = 120;  // starting block width
+const ROPE_ATTACH_Y = 44; // pendulum pivot y
+const STACK_X_CENTER = () => W / 2;
+const CEILING_Y = () => ROPE_ATTACH_Y + 20; // blocks can't stack above this
+const FLOOR_Y = () => H - 40;               // water starts here conceptually
+
+// Overhang thresholds (fraction of block width)
+const THRESH_PERFECT = 0.15;
+const THRESH_SLOPPY  = 0.35;
+
+// Water rise speeds (px per second)
+const WATER_SPEEDS = [
+  { pts: 0,  spd: 18 },
+  { pts: 10, spd: 28 },
+  { pts: 25, spd: 40 },
+  { pts: 50, spd: 55 },
+  { pts: 80, spd: 70 },
+];
+
+// ─── STATE ───────────────────────────────────────────────────────────────────
+let STATE = 'start'; // 'start' | 'playing' | 'gameover'
+let score, bestScore, bestChain;
+let stack, pendulum, waterY, particles, shakeAmt, shakeTimer;
+let lastTs, frameId;
+let stars = [];
+let chainFlashTimer = 0;
+let thisRunBestChain = 0;
+let surgeTimer = 0;
+let splitPhase = 0; // 0=none,1=left placed
+let splitLeft = null;
+let milestoneShown = {};
+let countdownTimer = 0;
+let countdownInterval = null;
+let dangerPulse = 0;
+
+// Persistent
+bestScore = parseInt(localStorage.getItem('fs_best') || '0');
+bestChain = parseInt(localStorage.getItem('fs_chain') || '0');
+
+document.getElementById('best-val').textContent = bestScore;
+document.getElementById('chain-val').textContent = bestChain;
+
+// ─── STAR FIELD (drawn once) ─────────────────────────────────────────────────
+function initStars() {
+  stars = [];
+  for (let i = 0; i < 100; i++) {
+    stars.push({ x: Math.random() * W, y: Math.random() * H, r: Math.random() * 1.2 + 0.3, a: Math.random() * 0.6 + 0.2 });
+  }
+}
+
+// ─── PENDULUM ────────────────────────────────────────────────────────────────
+function makePendulum(pts) {
+  const speed = Math.min(0.6 + pts * 0.008, 2.2); // radians/sec
+  const w = Math.max(BLK_W_BASE - pts * 0.4, 60);
+  const isCrumble = pts >= 80 && Math.random() < 0.25;
+  const isSplit   = pts >= 50 && Math.random() < 0.20 && !isCrumble;
+  return {
+    angle: -Math.PI * 0.45,
+    dir: 1,
+    speed,
+    w: Math.round(w),
+    h: BLK_H,
+    isCrumble,
+    isSplit,
+    splitState: 0, // 0=full,1=leftPlaced
+    leftX: null,
+  };
+}
+
+// ─── BLOCK ────────────────────────────────────────────────────────────────────
+// type: 'frozen'|'cracked'|'crumble'
+function makeBlock(x, y, w, h, type) {
+  return { x, y, w, h, type, jitterPhase: Math.random() * Math.PI * 2, age: 0 };
+}
+
+// ─── GAME INIT ───────────────────────────────────────────────────────────────
+function initGame() {
+  score = 0;
+  thisRunBestChain = 0;
+  milestoneShown = {};
+  shakeAmt = 0; shakeTimer = 0;
+  particles = [];
+  surgeTimer = 0;
+  dangerPulse = 0;
+
+  // Starting stack: 3 frozen blocks centered
+  const cx = W / 2;
+  const startY = H - 80;
+  stack = [
+    makeBlock(cx - BLK_W_BASE / 2, startY,             BLK_W_BASE, BLK_H, 'frozen'),
+    makeBlock(cx - BLK_W_BASE / 2, startY - BLK_H,     BLK_W_BASE, BLK_H, 'frozen'),
+    makeBlock(cx - BLK_W_BASE / 2, startY - BLK_H * 2, BLK_W_BASE, BLK_H, 'frozen'),
+  ];
+
+  waterY = H + 10; // starts below screen, rises up
+  pendulum = makePendulum(score);
+
+  updateScoreUI();
+  document.getElementById('score-box').textContent = '0';
+}
+
+// ─── PENDULUM PHYSICS ─────────────────────────────────────────────────────────
+function getPendulumPos() {
+  const ropeLen = 100;
+  const px = W / 2 + Math.sin(pendulum.angle) * ropeLen;
+  const py = ROPE_ATTACH_Y + Math.cos(Math.abs(pendulum.angle)) * ropeLen * 0.3 + ropeLen * 0.85;
+  return { px, py, ropeLen };
+}
+
+function updatePendulum(dt) {
+  pendulum.angle += pendulum.dir * pendulum.speed * dt;
+  const maxAngle = Math.PI * 0.48;
+  if (pendulum.angle > maxAngle)  { pendulum.angle = maxAngle;  pendulum.dir = -1; }
+  if (pendulum.angle < -maxAngle) { pendulum.angle = -maxAngle; pendulum.dir =  1; }
+}
+
+// ─── DROP LOGIC ──────────────────────────────────────────────────────────────
+function dropBlock() {
+  if (STATE !== 'playing') return;
+
+  const { px } = getPendulumPos();
+  const bw = pendulum.w;
+
+  // Split block logic
+  if (pendulum.isSplit && pendulum.splitState === 0) {
+    // Place left half
+    pendulum.splitState = 1;
+    pendulum.leftX = px - bw / 2;
+    return; // wait for second tap
+  }
+
+  let blockX, blockW;
+  if (pendulum.isSplit && pendulum.splitState === 1) {
+    const rightX = px - bw / 4;
+    blockX = Math.min(pendulum.leftX, rightX);
+    blockW = bw; // treat as full width for simplicity
+  } else {
+    blockX = px - bw / 2;
+    blockW = bw;
+  }
+
+  // Find landing position: top of stack
+  const topBlock = stack[stack.length - 1];
+  const landY = topBlock.y - BLK_H;
+
+  // Calculate overhang
+  const stackCenterX = topBlock.x + topBlock.w / 2;
+  const blockCenterX = blockX + blockW / 2;
+  const offset = Math.abs(blockCenterX - stackCenterX);
+  const overhangFrac = offset / topBlock.w;
+
+  let type;
+  if (pendulum.isCrumble) {
+    type = overhangFrac <= THRESH_PERFECT ? 'frozen' : 'cracked'; // crumble = shatters on any imperfect
+    if (overhangFrac > THRESH_PERFECT) {
+      // crumble shatters immediately + takes one below
+      shatterBlock(stack.length, 1);
+      spawnPendulum();
+      return;
+    }
+  } else if (overhangFrac <= THRESH_PERFECT) {
+    type = 'frozen';
+  } else if (overhangFrac <= THRESH_SLOPPY) {
+    type = 'cracked';
+  } else {
+    // Wild — shatter instantly
+    shatterBlock(stack.length, 1);
+    spawnPendulum();
+    return;
+  }
+
+  // Check if dropping on a cracked block = chain shatter trigger
+  if (type === 'frozen' && topBlock.type === 'cracked') {
+    // Trigger chain shatter upward from top
+    triggerChainShatter();
+    spawnPendulum();
+    score++;
+    updateScoreUI();
+    return;
+  }
+
+  // Place block
+  const newBlock = makeBlock(blockX, landY, blockW, BLK_H, type);
+  stack.push(newBlock);
+  score++;
+  updateScoreUI();
+
+  // Ice freeze effect
+  if (type === 'frozen') spawnFreezeRipple(blockX + blockW / 2, landY + BLK_H / 2);
+  if (type === 'cracked') spawnCrackEffect(blockX + blockW / 2, landY + BLK_H / 2);
+
+  spawnPendulum();
+  checkMilestone();
+}
+
+function spawnPendulum() {
+  pendulum = makePendulum(score);
+}
+
+// ─── CHAIN SHATTER ───────────────────────────────────────────────────────────
+function triggerChainShatter() {
+  // Find consecutive cracked blocks from top downward
+  let chainLen = 0;
+  for (let i = stack.length - 1; i >= 0; i--) {
+    if (stack[i].type === 'cracked') chainLen++;
+    else break;
+  }
+  if (chainLen === 0) return;
+
+  const chainScore = chainLen * (chainLen + 1); // triangular scoring
+  score += chainScore;
+
+  // Remove cracked blocks (staggered visual)
+  const removed = stack.splice(stack.length - chainLen, chainLen);
+  removed.forEach((blk, idx) => {
+    setTimeout(() => {
+      spawnShatterParticles(blk.x + blk.w / 2, blk.y + blk.h / 2, 20);
+      spawnShockwave(blk.x + blk.w / 2, blk.y + blk.h / 2);
+      shakeAmt = Math.min(shakeAmt + 4, 18);
+      shakeTimer = 0.4;
+    }, idx * 80);
+  });
+
+  // Flash
+  flashChain(chainLen);
+  bgFlash = 0.5;
+
+  thisRunBestChain = Math.max(thisRunBestChain, chainLen);
+  if (thisRunBestChain > bestChain) {
+    bestChain = thisRunBestChain;
+    localStorage.setItem('fs_chain', bestChain);
+    document.getElementById('chain-val').textContent = bestChain;
+  }
+}
+
+function shatterBlock(idx, extraBelow) {
+  // Wild drop: remove top block + 1 below
+  const toRemove = Math.min(extraBelow + 1, stack.length);
+  const removed = stack.splice(Math.max(0, stack.length - toRemove), toRemove);
+  removed.forEach(blk => {
+    spawnShatterParticles(blk.x + blk.w / 2, blk.y + blk.h / 2, 12);
+  });
+  shakeAmt = 6; shakeTimer = 0.25;
+}
+
+// ─── PARTICLES ───────────────────────────────────────────────────────────────
+function spawnShatterParticles(cx, cy, count) {
+  for (let i = 0; i < count; i++) {
+    const angle = (Math.PI * 2 * i / count) + (Math.random() - 0.5) * 0.8;
+    const spd = 60 + Math.random() * 140;
+    const hue = Math.random() < 0.5 ? 195 : 180; // white-cyan
+    particles.push({
+      type: 'shard',
+      x: cx, y: cy,
+      vx: Math.cos(angle) * spd,
+      vy: Math.sin(angle) * spd - 80,
+      life: 0.7 + Math.random() * 0.4,
+      maxLife: 0.7 + Math.random() * 0.4,
+      w: 3 + Math.random() * 6, h: 2,
+      rot: Math.random() * Math.PI * 2,
+      rotSpd: (Math.random() - 0.5) * 8,
+      hue, sat: 80, lit: 80,
+    });
+  }
+}
+
+function spawnFreezeRipple(cx, cy) {
+  for (let i = 0; i < 4; i++) {
+    particles.push({ type: 'ripple', x: cx, y: cy, r: 10, maxR: 60 + i * 20, life: 0.3, maxLife: 0.3, delay: i * 0.07 });
+  }
+}
+
+function spawnCrackEffect(cx, cy) {
+  particles.push({ type: 'crackflash', x: cx, y: cy, life: 0.25, maxLife: 0.25 });
+}
+
+function spawnShockwave(cx, cy) {
+  particles.push({ type: 'shockwave', x: cx, y: cy, r: 5, maxR: 80, life: 0.4, maxLife: 0.4 });
+}
+
+// ─── CHAIN FLASH ─────────────────────────────────────────────────────────────
+let bgFlash = 0;
+function flashChain(len) {
+  const el = document.getElementById('chain-flash');
+  const labels = ['', '', '2x CHAIN!', '3x CHAIN!', '4x CHAIN!!', '5x CHAIN!!!', '6x CHAIN!!!!'];
+  el.textContent = labels[Math.min(len, 6)] || `${len}x CHAIN!!!!`;
+  el.style.opacity = '1';
+  clearTimeout(chainFlashTimer);
+  chainFlashTimer = setTimeout(() => { el.style.opacity = '0'; }, 900);
+}
+
+// ─── SCORE UI ────────────────────────────────────────────────────────────────
+function updateScoreUI() {
+  document.getElementById('score-box').textContent = score;
+  if (score > bestScore) {
+    bestScore = score;
+    localStorage.setItem('fs_best', bestScore);
+    document.getElementById('best-val').textContent = bestScore;
+  }
+}
+
+// ─── WATER ───────────────────────────────────────────────────────────────────
+function getWaterSpeed() {
+  let spd = WATER_SPEEDS[0].spd;
+  for (const tier of WATER_SPEEDS) {
+    if (score >= tier.pts) spd = tier.spd;
+  }
+  return spd;
+}
+
+function updateWater(dt) {
+  const spd = getWaterSpeed();
+  waterY -= spd * dt; // rises upward (y decreases)
+
+  // Surge wave at 25+ pts: every 12s
+  if (score >= 25) {
+    surgeTimer += dt;
+    const surgeInterval = score >= 80 ? 6 : 12;
+    if (surgeTimer >= surgeInterval) {
+      surgeTimer = 0;
+      waterY -= BLK_H * 3; // jump 3 blocks instantly
+      shakeAmt = 8; shakeTimer = 0.3;
+    }
+  }
+}
+
+// ─── DEATH CHECK ─────────────────────────────────────────────────────────────
+function checkDeath() {
+  if (stack.length === 0) { triggerDeath('drown'); return; }
+  const stackTop = stack[stack.length - 1].y;
+  const stackBot = stack[0].y + BLK_H;
+
+  // Drown: water reaches stack top
+  if (waterY <= stackTop + BLK_H) { triggerDeath('drown'); return; }
+
+  // Crush: stack top reaches ceiling
+  if (stackTop <= CEILING_Y() + BLK_H * 2) { triggerDeath('crush'); return; }
+}
+
+function triggerDeath(how) {
+  STATE = 'gameover';
+  shakeAmt = 14; shakeTimer = 0.6;
+
+  // Shatter all remaining stack
+  stack.forEach(blk => spawnShatterParticles(blk.x + blk.w / 2, blk.y + blk.h / 2, 8));
+  bgFlash = 1.0;
+
+  setTimeout(showGameOver, 800);
+}
+
+function showGameOver() {
+  const delta = score - (parseInt(localStorage.getItem('fs_best_prev') || '0'));
+  localStorage.setItem('fs_best_prev', bestScore);
+
+  document.getElementById('go-score').textContent = score;
+  document.getElementById('go-delta').textContent =
+    score >= bestScore ? `NEW BEST! +${score - (bestScore - (score >= bestScore ? score : 0))}` :
+    `${bestScore - score} from your best`;
+  document.getElementById('go-chain').textContent = `Best chain this run: ${thisRunBestChain} blocks`;
+
+  // Tease stat
+  const crackedCount = stack.filter(b => b.type === 'cracked').length;
+  document.getElementById('go-close').textContent =
+    crackedCount > 1 ? `You were ${crackedCount} blocks from a chain shatter` : `Score: ${score} blocks survived`;
+
+  document.getElementById('gameover').style.display = 'flex';
+  startCountdown();
+}
+
+function startCountdown() {
+  let sec = 5;
+  const el = document.getElementById('countdown');
+  el.textContent = `Auto-restart in ${sec}s`;
+  clearInterval(countdownInterval);
+  countdownInterval = setInterval(() => {
+    sec--;
+    if (sec <= 0) { clearInterval(countdownInterval); el.textContent = ''; startGame(); }
+    else el.textContent = `Auto-restart in ${sec}s`;
+  }, 1000);
+}
+
+// ─── MILESTONE ───────────────────────────────────────────────────────────────
+function checkMilestone() {
+  const milestones = [
+    { pts: 10, msg: 'WATER RISING FASTER!' },
+    { pts: 25, msg: 'SURGE WAVES INCOMING!' },
+    { pts: 50, msg: 'SPLIT BLOCKS UNLOCKED!' },
+    { pts: 80, msg: 'CRUMBLE BLOCKS ACTIVE!' },
+  ];
+  for (const m of milestones) {
+    if (score >= m.pts && !milestoneShown[m.pts]) {
+      milestoneShown[m.pts] = true;
+      const el = document.getElementById('chain-flash');
+      el.textContent = m.msg;
+      el.style.opacity = '1';
+      clearTimeout(chainFlashTimer);
+      chainFlashTimer = setTimeout(() => { el.style.opacity = '0'; }, 2000);
+    }
+  }
+  if (score >= 50) {
+    // Social proof
+    if (!milestoneShown['social']) {
+      milestoneShown['social'] = true;
+      setTimeout(() => {
+        const el = document.getElementById('chain-flash');
+        el.textContent = 'Top 10% reach here!';
+        el.style.opacity = '1';
+        chainFlashTimer = setTimeout(() => { el.style.opacity = '0'; }, 1800);
+      }, 3000);
+    }
+  }
+}
+
+// ─── DRAW ────────────────────────────────────────────────────────────────────
+function drawBg() {
+  ctx.fillStyle = '#0a1628';
+  ctx.fillRect(0, 0, W, H);
+  // Stars
+  stars.forEach(s => {
+    ctx.globalAlpha = s.a;
+    ctx.fillStyle = '#fff';
+    ctx.beginPath();
+    ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
+    ctx.fill();
+  });
+  ctx.globalAlpha = 1;
+}
+
+function drawCeilingZone() {
+  const cy = CEILING_Y() + BLK_H * 2;
+  // Danger zone gradient
+  const grad = ctx.createLinearGradient(0, 0, 0, cy);
+  grad.addColorStop(0, 'rgba(100,0,200,0.35)');
+  grad.addColorStop(1, 'rgba(100,0,200,0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, W, cy);
+
+  // Ceiling line
+  ctx.strokeStyle = 'rgba(180,80,255,0.6)';
+  ctx.lineWidth = 2;
+  ctx.setLineDash([8, 6]);
+  ctx.beginPath();
+  ctx.moveTo(0, cy); ctx.lineTo(W, cy);
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  // Label
+  ctx.fillStyle = 'rgba(180,80,255,0.8)';
+  ctx.font = 'bold 10px sans-serif';
+  ctx.textAlign = 'left';
+  ctx.fillText('CEILING', 8, cy - 4);
+}
+
+function drawStack(ts) {
+  stack.forEach((blk, i) => {
+    const jitter = blk.type === 'cracked' ? Math.sin(ts * 12 + blk.jitterPhase) * 1.2 : 0;
+    const bx = blk.x + jitter;
+    const by = blk.y;
+
+    // Shadow
+    ctx.fillStyle = 'rgba(0,0,0,0.3)';
+    ctx.fillRect(bx + 3, by + 3, blk.w, blk.h);
+
+    // Base block color
+    if (blk.type === 'frozen') {
+      ctx.fillStyle = '#1a4a7a';
+      ctx.fillRect(bx, by, blk.w, blk.h);
+      // Inner refraction glow
+      ctx.fillStyle = 'rgba(100,200,255,0.18)';
+      ctx.fillRect(bx + 2, by + 2, blk.w - 4, blk.h - 4);
+      // Top highlight
+      ctx.fillStyle = 'rgba(180,240,255,0.25)';
+      ctx.fillRect(bx + 2, by + 2, blk.w - 4, 5);
+      // Snowflake
+      drawSnowflake(ctx, bx + blk.w / 2, by + blk.h / 2, 10);
+    } else if (blk.type === 'cracked') {
+      ctx.fillStyle = '#1a3a5a';
+      ctx.fillRect(bx, by, blk.w, blk.h);
+      // Warm glow overlay
+      const pulse = 0.12 + 0.08 * Math.sin(ts * 4 + blk.jitterPhase);
+      ctx.fillStyle = `rgba(255,120,0,${pulse})`;
+      ctx.fillRect(bx, by, blk.w, blk.h);
+      // Crack lines
+      ctx.strokeStyle = 'rgba(255,160,40,0.85)';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(bx + blk.w * 0.25, by);
+      ctx.lineTo(bx + blk.w * 0.55, by + blk.h * 0.6);
+      ctx.lineTo(bx + blk.w * 0.7, by + blk.h);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(bx + blk.w * 0.6, by);
+      ctx.lineTo(bx + blk.w * 0.4, by + blk.h * 0.5);
+      ctx.stroke();
+    } else { // crumble
+      ctx.fillStyle = '#2a2a3a';
+      ctx.fillRect(bx, by, blk.w, blk.h);
+      const pulse2 = 0.2 + 0.1 * Math.sin(ts * 6 + blk.jitterPhase);
+      ctx.fillStyle = `rgba(255,80,0,${pulse2})`;
+      ctx.fillRect(bx, by, blk.w, blk.h);
+      ctx.strokeStyle = 'rgba(255,60,0,0.9)';
+      ctx.lineWidth = 1.5;
+      for (let j = 0; j < 3; j++) {
+        ctx.beginPath();
+        ctx.moveTo(bx + blk.w * (0.2 + j * 0.25), by);
+        ctx.lineTo(bx + blk.w * (0.35 + j * 0.2), by + blk.h);
+        ctx.stroke();
+      }
+    }
+
+    // Border
+    ctx.strokeStyle = blk.type === 'frozen' ? 'rgba(100,200,255,0.4)' : 'rgba(255,120,40,0.5)';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(bx, by, blk.w, blk.h);
+  });
+}
+
+function drawSnowflake(ctx, cx, cy, r) {
+  ctx.strokeStyle = 'rgba(180,240,255,0.35)';
+  ctx.lineWidth = 1;
+  for (let i = 0; i < 6; i++) {
+    const angle = (Math.PI / 3) * i;
+    ctx.beginPath();
+    ctx.moveTo(cx, cy);
+    ctx.lineTo(cx + Math.cos(angle) * r, cy + Math.sin(angle) * r);
+    ctx.stroke();
+  }
+}
+
+function drawPendulum(ts) {
+  const { px, py } = getPendulumPos();
+  const bw = pendulum.w;
+
+  // Rope
+  ctx.strokeStyle = 'rgba(100,180,255,0.6)';
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.moveTo(W / 2, ROPE_ATTACH_Y);
+  ctx.lineTo(px, py - BLK_H / 2);
+  ctx.stroke();
+
+  // Ghost trail
+  for (let i = 1; i <= 8; i++) {
+    const trailAngle = pendulum.angle - pendulum.dir * pendulum.speed * 0.016 * i;
+    const trailX = W / 2 + Math.sin(trailAngle) * 100;
+    const trailY = ROPE_ATTACH_Y + Math.cos(Math.abs(trailAngle)) * 100 * 0.3 + 100 * 0.85;
+    ctx.globalAlpha = (1 - i / 8) * 0.18;
+    ctx.fillStyle = '#4af';
+    ctx.fillRect(trailX - bw / 2, trailY - BLK_H / 2, bw, BLK_H);
+  }
+  ctx.globalAlpha = 1;
+
+  // Split indicator
+  if (pendulum.isSplit && pendulum.splitState === 1 && pendulum.leftX !== null) {
+    ctx.globalAlpha = 0.5;
+    ctx.fillStyle = '#4af';
+    ctx.fillRect(pendulum.leftX, py - BLK_H / 2, bw / 2, BLK_H);
+    ctx.globalAlpha = 1;
+  }
+
+  // Block
+  const blockColor = pendulum.isCrumble ? '#ff4400' : pendulum.isSplit ? '#00aaff' : '#4af';
+  ctx.fillStyle = pendulum.isCrumble ? '#2a1a0a' : '#0d2a4a';
+  ctx.fillRect(px - bw / 2, py - BLK_H / 2, bw, BLK_H);
+  ctx.fillStyle = blockColor + '33';
+  ctx.fillRect(px - bw / 2 + 2, py - BLK_H / 2 + 2, bw - 4, BLK_H - 4);
+  ctx.strokeStyle = blockColor;
+  ctx.lineWidth = 1.5;
+  ctx.strokeRect(px - bw / 2, py - BLK_H / 2, bw, BLK_H);
+
+  // Split label
+  if (pendulum.isSplit) {
+    ctx.fillStyle = '#fff';
+    ctx.font = 'bold 10px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(pendulum.splitState === 0 ? 'SPLIT ①' : 'SPLIT ②', px, py + 4);
+  }
+  if (pendulum.isCrumble) {
+    ctx.fillStyle = '#f84';
+    ctx.font = 'bold 9px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('CRUMBLE', px, py + 4);
+  }
+}
+
+function drawWater(ts) {
+  const waveAmp = 6;
+  const waveFreq = 0.03;
+  const waveSpd = ts * 1.5;
+
+  // Determine danger color
+  const stackTop = stack.length > 0 ? stack[stack.length - 1].y : H;
+  const safeGap = stackTop - waterY;
+  const dangerFrac = Math.max(0, Math.min(1, 1 - safeGap / (BLK_H * 8)));
+  const wHue = 200 - dangerFrac * 160; // 200=blue → 40=orange-red
+  const wSat = 70 + dangerFrac * 30;
+
+  // Water body
+  ctx.save();
+  ctx.beginPath();
+  ctx.moveTo(0, waterY);
+  for (let x = 0; x <= W; x += 4) {
+    ctx.lineTo(x, waterY + Math.sin(x * waveFreq + waveSpd) * waveAmp);
+  }
+  ctx.lineTo(W, H + 10);
+  ctx.lineTo(0, H + 10);
+  ctx.closePath();
+  const waterGrad = ctx.createLinearGradient(0, waterY, 0, H);
+  waterGrad.addColorStop(0, `hsla(${wHue},${wSat}%,45%,0.85)`);
+  waterGrad.addColorStop(1, `hsla(${wHue},${wSat}%,20%,0.95)`);
+  ctx.fillStyle = waterGrad;
+  ctx.fill();
+  ctx.restore();
+
+  // Foam particles on crest
+  ctx.fillStyle = `hsla(${wHue},30%,90%,0.6)`;
+  for (let x = 20; x < W; x += 30) {
+    const fy = waterY + Math.sin(x * waveFreq + waveSpd) * waveAmp - 2;
+    ctx.beginPath();
+    ctx.arc(x + Math.sin(ts * 2 + x) * 4, fy, 2 + Math.sin(ts * 3 + x * 0.1) * 1.5, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Danger pulse overlay
+  if (dangerFrac > 0.5) {
+    dangerPulse += 0.08;
+    const pulseAlpha = 0.12 + 0.08 * Math.abs(Math.sin(dangerPulse * Math.PI));
+    ctx.fillStyle = `rgba(255,60,0,${pulseAlpha})`;
+    ctx.fillRect(0, 0, 6, H);
+    ctx.fillRect(W - 6, 0, 6, H);
+    ctx.fillRect(0, 0, W, 6);
+    ctx.fillRect(0, H - 6, W, 6);
+  }
+}
+
+function drawParticles(ts, dt) {
+  particles = particles.filter(p => p.life > 0);
+  particles.forEach(p => {
+    p.life -= dt;
+    const t = 1 - p.life / p.maxLife;
+
+    if (p.type === 'shard') {
+      if (p.delay && p.delay > 0) { p.delay -= dt; return; }
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.vy += 200 * dt; // gravity
+      p.rot += p.rotSpd * dt;
+      ctx.save();
+      ctx.globalAlpha = (1 - t) * 0.9;
+      ctx.translate(p.x, p.y);
+      ctx.rotate(p.rot);
+      ctx.fillStyle = `hsl(${p.hue},${p.sat}%,${p.lit}%)`;
+      ctx.fillRect(-p.w / 2, -p.h / 2, p.w, p.h);
+      ctx.restore();
+    } else if (p.type === 'ripple') {
+      if (p.delay && p.delay > 0) { p.delay -= dt; return; }
+      const r = p.r + (p.maxR - p.r) * t;
+      ctx.globalAlpha = (1 - t) * 0.7;
+      ctx.strokeStyle = '#88ddff';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+    } else if (p.type === 'crackflash') {
+      ctx.globalAlpha = (1 - t) * 0.6;
+      ctx.fillStyle = 'rgba(255,140,0,0.5)';
+      ctx.fillRect(p.x - 30, p.y - 15, 60, 30);
+      ctx.globalAlpha = 1;
+    } else if (p.type === 'shockwave') {
+      const r = p.r + (p.maxR - p.r) * t;
+      ctx.globalAlpha = (1 - t) * 0.8;
+      ctx.strokeStyle = '#00ffff';
+      ctx.lineWidth = 3 * (1 - t);
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+    }
+  });
+  ctx.globalAlpha = 1;
+}
+
+function drawBgFlash() {
+  if (bgFlash > 0) {
+    ctx.fillStyle = `rgba(0,220,255,${bgFlash * 0.25})`;
+    ctx.fillRect(0, 0, W, H);
+    bgFlash = Math.max(0, bgFlash - 0.04);
+  }
+}
+
+// ─── GAME LOOP ────────────────────────────────────────────────────────────────
+function gameLoop(ts) {
+  if (STATE !== 'playing') return;
+  const dt = Math.min((ts - (lastTs || ts)) / 1000, 0.05);
+  lastTs = ts;
+
+  updatePendulum(dt);
+  updateWater(dt);
+  checkDeath();
+  if (STATE !== 'playing') { draw(ts / 1000); return; }
+
+  draw(ts / 1000);
+  frameId = requestAnimationFrame(gameLoop);
+}
+
+function draw(ts) {
+  // Screen shake
+  let sx = 0, sy = 0;
+  if (shakeTimer > 0) {
+    shakeTimer -= 0.016;
+    sx = (Math.random() - 0.5) * shakeAmt * 2;
+    sy = (Math.random() - 0.5) * shakeAmt * 2;
+    shakeAmt *= 0.88;
+  }
+
+  ctx.save();
+  ctx.translate(sx, sy);
+
+  drawBg();
+  drawBgFlash();
+  drawCeilingZone();
+  drawStack(ts);
+  if (STATE === 'playing') drawPendulum(ts);
+  drawWater(ts);
+  drawParticles(ts, 0.016);
+
+  ctx.restore();
+}
+
+// ─── START / RESTART ─────────────────────────────────────────────────────────
+function startGame() {
+  clearInterval(countdownInterval);
+  document.getElementById('gameover').style.display = 'none';
+  document.getElementById('start-screen').style.display = 'none';
+  initStars();
+  initGame();
+  STATE = 'playing';
+  lastTs = null;
+  cancelAnimationFrame(frameId);
+  frameId = requestAnimationFrame(gameLoop);
+}
+
+// ─── INPUT ───────────────────────────────────────────────────────────────────
+canvas.addEventListener('pointerdown', e => {
+  e.preventDefault();
+  if (STATE === 'playing') dropBlock();
+});
+document.addEventListener('keydown', e => {
+  if (e.code === 'Space' || e.code === 'Enter') {
+    e.preventDefault();
+    if (STATE === 'playing') dropBlock();
+  }
+});
+
+document.getElementById('btn-start').addEventListener('click', startGame);
+document.getElementById('btn-play').addEventListener('click', () => { clearInterval(countdownInterval); startGame(); });
+document.getElementById('btn-share').addEventListener('click', () => {
+  if (navigator.share) {
+    navigator.share({
+      title: 'Frost Shatter',
+      text: `I survived ${score} blocks and triggered a ${thisRunBestChain}-chain SHATTER! Can you beat it?`,
+      url: `https://balinti.github.io/frost-shatter/?challenge=${score}`,
+    });
+  }
+});
+
+// Challenge param
+const urlParams = new URLSearchParams(window.location.search);
+const challengeScore = parseInt(urlParams.get('challenge') || '0');
+
+// Initial draw
+initStars();
+drawBg();
+</script>
+</body>
+</html>
